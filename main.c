@@ -233,30 +233,89 @@ static pid_t run_command(command_t *cmd, int in_fd, int out_fd) {
  */
 
 static void run_pipeline(command_t commands[], int num_commands) {
-    pid_t pid = run_command(&commands[0], STDIN_FILENO, STDOUT_FILENO);
+    pid_t pids[MAX_COMMANDS];
+    int statuses[MAX_COMMANDS];
+    int collected[MAX_COMMANDS] = {0};
 
-    if (pid == -1) {
-        return;
+    int started = 0;
+    int in_fd = STDIN_FILENO;
+
+    for (int i = 0; i < num_commands; i++) {
+        int pipe_fds[2];
+	int has_next = (i < num_commands - 1);
+	int out_fd = STDOUT_FILENO;
+
+	if (has_next) {
+	    if (pipe(pipe_fds) == -1) {
+	        perror("pipe");
+		break;
+	    }
+
+	    if (fcntl(pipe_fds[0], F_SETFD, FD_CLOEXEC) == -1) {
+	        perror("fcntl");
+		close(pipe_fds[0]);
+		close(pipe_fds[1]);
+		break;
+	    }
+
+	    out_fd = pipe_fds[1];
+	}
+
+	pid_t pid = run_command(&commands[i], in_fd, out_fd);
+
+	if (in_fd != STDIN_FILENO) {
+	    close(in_fd);
+	}
+	in_fd = STDIN_FILENO;
+
+	if (has_next) {
+	    close(pipe_fds[1]);
+	}
+
+	if (pid == -1) {
+	    if (has_next) {
+	        close(pipe_fds[0]);
+	    }
+	    break;
+	}
+
+	pids[started] = pid;
+	started++;
+
+	if (has_next) {
+	    in_fd = pipe_fds[0];
+	}
     }
 
-    int status;
-
-    if (waitpid(pid, &status, 0) == -1) {
-	perror("waitpid");
-	return;
+    if (in_fd != STDIN_FILENO) {
+        close(in_fd);
     }
 
-    int exit_status;
-
-    if (WIFEXITED(status)) {
-        exit_status = WEXITSTATUS(status);
-    } else if (WIFSIGNALED(status)) {
-        exit_status = 128 + WTERMSIG(status);
-    } else {
-        return;
+    for (int i = 0; i < started; i++) {
+        if (waitpid(pids[i], &statuses[i], 0) == -1) {
+	    perror("waitpid");
+	} else {
+	    collected[i] = 1;
+	}
     }
 
-    printf("exit status: %d\n", exit_status);
+    for (int i = 0; i < started; i++) {
+        if (!collected[i]) {
+	    continue;
+	}
+
+	int exit_status;
+
+	if (WIFEXITED(statuses[i])) {
+	    exit_status = WEXITSTATUS(statuses[i]);
+	} else if (WIFSIGNALED(statuses[i])) {
+	    exit_status = 128 + WTERMSIG(statuses[i]);
+	} else {
+	    continue;
+	}
+
+	printf("exit status: %d\n", exit_status);
+    }
 }
 
 /**
