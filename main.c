@@ -150,6 +150,8 @@ static int parse_pipeline(char *tokens[], int num_tokens, command_t commands[]) 
  * Returns the child's process ID, or -1 if no child was started.
  */
 
+extern char **environ;
+
 static pid_t run_command(command_t *cmd, int in_fd, int out_fd) {
     pid_t pid = fork();
 
@@ -159,7 +161,64 @@ static pid_t run_command(command_t *cmd, int in_fd, int out_fd) {
     }
 
     if (pid == 0) {
-        execve(cmd->argv[0], cmd->argv, NULL);
+        if (in_fd != STDIN_FILENO) {
+	    if (dup2(in_fd, STDIN_FILENO) == -1) {
+	        perror("dup2");
+		_exit(1);
+	    }
+	}
+
+	if (out_fd != STDOUT_FILENO) {
+	    if (dup2(out_fd, STDOUT_FILENO) == -1) {
+	        perror("dup2");
+		_exit(1);
+	    }
+	}
+
+	if (in_fd > STDERR_FILENO) {
+	    close(in_fd);
+	}
+
+	if (out_fd > STDERR_FILENO && out_fd != in_fd) {
+	    close(out_fd);
+	}
+
+	if (cmd->input_file != NULL) {
+	    int fd = open(cmd->input_file, O_RDONLY);
+
+	    if (fd == -1) {
+	        perror(cmd->input_file);
+		_exit(1);
+	    }
+
+	    if (fd != STDIN_FILENO) {
+	        if (dup2(fd, STDIN_FILENO) == -1) {
+		    perror("dup2");
+		    _exit(1);
+		}
+		close(fd);
+	    }
+	}
+
+	if (cmd->output_file != NULL) {
+	    int fd = open(cmd->output_file, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+
+	    if (fd == -1) {
+	        perror(cmd->output_file);
+		_exit(1);
+	    }
+
+	    if (fd != STDOUT_FILENO) {
+	        if (dup2(fd, STDOUT_FILENO) == -1) {
+		    perror("dup2");
+		    _exit(1);
+		}
+		close(fd);
+	    }
+	}
+
+	execve(cmd->argv[0], cmd->argv, environ);
+
 	perror(cmd->argv[0]);
 	_exit(1);
     }
