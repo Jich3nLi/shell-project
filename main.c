@@ -55,10 +55,19 @@ typedef struct {
  * __attribute__((unused)) stops the compiler from warning that a function
  * is never called. You can remove it once you call the function.
  */
-__attribute__((unused))
+
 static int tokenize(char *line, char *tokens[]) {
-    // TODO (Checkpoint 1)
-    return 0;
+    int count = 0;
+    char *saveptr = NULL;
+    char *token = strtok_r(line, " \t\n\r\f\v", &saveptr);
+
+    while (token != NULL) {
+        tokens[count] = token;
+        token = strtok_r(NULL, " \t\n\r\f\v", &saveptr);
+	count++;
+    }
+
+    return count;
 }
 
 /**
@@ -68,10 +77,69 @@ static int tokenize(char *line, char *tokens[]) {
  * Returns the number of commands, or -1 if the tokens are not a valid
  * pipeline.
  */
-__attribute__((unused))
+
 static int parse_pipeline(char *tokens[], int num_tokens, command_t commands[]) {
-    // TODO (Checkpoint 1)
-    return -1;
+    if (num_tokens == 0) {
+        return -1;
+    }
+
+    int command_index = 0;
+    int argc = 0;
+
+    commands[command_index] = (command_t){0};
+
+    for (int i = 0; i < num_tokens; i++) {
+        char *token = tokens[i];
+
+	if (strcmp(token, "|") == 0) {
+	    if (argc == 0) {
+	        return -1;
+	    }
+
+	    commands[command_index].argv[argc] = NULL;
+
+	    command_index++;
+	    commands[command_index] = (command_t){0};
+	    argc = 0;
+	} else if (strcmp(token, "<") == 0 || strcmp(token, ">") == 0) {
+	    int is_input = (strcmp(token, "<") == 0);
+
+	    if (i+1 >= num_tokens) {
+	        return -1;
+	    }
+
+	    char *filename = tokens[i + 1];
+
+	    if (strcmp(filename, "<") == 0 || strcmp(filename, ">") == 0 || strcmp(filename, "|") == 0) {
+	        return -1;
+	    }
+
+	    if (is_input) {
+	        if (commands[command_index].input_file != NULL) {
+		    return -1;
+		}
+		commands[command_index].input_file = filename;
+	    } else {
+	        if (commands[command_index].output_file != NULL) {
+		    return -1;
+		}
+		commands[command_index].output_file = filename;
+	    }
+
+	    i++;
+	} else {
+	    commands[command_index].argv[argc] = token;
+	    argc++;
+	}
+    }
+
+    if (argc == 0) {
+        return -1;
+    }
+
+    commands[command_index].argv[argc] = NULL;
+
+    return command_index + 1;
 }
 
 /**
@@ -103,12 +171,23 @@ static void run_pipeline(command_t commands[], int num_commands) {
  * pipeline.
  */
 static void parse_and_run_command(char *line) {
-    // TODO (Checkpoint 1): this is not the correct way to check for the
-    // exit command. For example, the line "  exit  " should also exit.
-    if (strcmp(line, "exit") == 0) {
+    char *tokens[MAX_TOKENS];
+    command_t commands[MAX_COMMANDS];
+
+    int num_tokens = tokenize(line, tokens);
+
+    if (num_tokens == 1 && strcmp(tokens[0], "exit") == 0) {
         exit(0);
     }
-    fprintf(stderr, "Not implemented.\n");
+
+    int num_commands = parse_pipeline(tokens, num_tokens, commands);
+
+    if (num_commands == -1) {
+        fprintf(stderr, "Invalid command\n");
+	return;
+    }
+
+    run_pipeline(commands, num_commands);
 }
 
 int main(void) {
