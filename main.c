@@ -149,10 +149,22 @@ static int parse_pipeline(char *tokens[], int num_tokens, command_t commands[]) 
  *
  * Returns the child's process ID, or -1 if no child was started.
  */
-__attribute__((unused))
+
 static pid_t run_command(command_t *cmd, int in_fd, int out_fd) {
-    // TODO (Checkpoints 2 and 3)
-    return -1;
+    pid_t pid = fork();
+
+    if (pid == -1) {
+        perror("fork");
+	return -1;
+    }
+
+    if (pid == 0) {
+        execve(cmd->argv[0], cmd->argv, NULL);
+	perror(cmd->argv[0]);
+	_exit(1);
+    }
+
+    return pid;
 }
 
 /**
@@ -160,9 +172,32 @@ static pid_t run_command(command_t *cmd, int in_fd, int out_fd) {
  * standard output connected to the next command's standard input. Then
  * waits for all of them and prints each one's exit status, in order.
  */
-__attribute__((unused))
+
 static void run_pipeline(command_t commands[], int num_commands) {
-    // TODO (Checkpoints 2 and 4)
+    pid_t pid = run_command(&commands[0], STDIN_FILENO, STDOUT_FILENO);
+
+    if (pid == -1) {
+        return;
+    }
+
+    int status;
+
+    if (waitpid(pid, &status, 0) == -1) {
+	perror("waitpid");
+	return;
+    }
+
+    int exit_status;
+
+    if (WIFEXITED(status)) {
+        exit_status = WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+        exit_status = 128 + WTERMSIG(status);
+    } else {
+        return;
+    }
+
+    printf("exit status: %d\n", exit_status);
 }
 
 /**
